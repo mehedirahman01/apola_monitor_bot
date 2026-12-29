@@ -6,6 +6,9 @@ import os
 import re
 import time
 import urllib.request
+import smtplib
+import ssl
+from email.message import EmailMessage
 
 URL = "https://khut.shop/product-details/apola-neel"
 
@@ -59,7 +62,7 @@ def check():
         finally:
             browser.close()
 
-def notify(message):
+def notify_telegram(message):
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
@@ -78,6 +81,42 @@ def notify(message):
     except Exception:
         # Do not log exceptions that might contain the secret token URL.
         raise RuntimeError("Telegram alert failed; check credentials and connectivity") from None
+
+def notify_email(message):
+    sender = os.environ["EMAIL_SENDER"]
+    password = os.environ["EMAIL_PASSWORD"]
+    receiver = os.environ["EMAIL_RECEIVER"]
+
+    msg = EmailMessage()
+    msg["Subject"] = "Apola Neel Stock Alert"
+    msg["From"] = sender
+    msg["To"] = receiver
+    msg.set_content(message)
+
+    with smtplib.SMTP_SSL(
+        "smtp.gmail.com", 465,
+        context=ssl.create_default_context(),
+        timeout=20
+    ) as server:
+        server.login(sender, password)
+        server.send_message(msg)
+
+
+def notify(message):
+    failed = []
+    for channel, send in [
+        ("Telegram", notify_telegram),
+        ("Email", notify_email)
+    ]:
+        try:
+            send(message)
+            logging.info("%s notification sent", channel)
+        except Exception:
+            failed.append(channel)
+            logging.error("%s notification failed", channel)
+
+    if failed:
+        raise RuntimeError("Failed: " + ", ".join(failed))
 
 def main():
     parser = argparse.ArgumentParser()
